@@ -57,6 +57,27 @@ export function planContextSynchronization(state: ComparisonState, source: Previ
   return { target, operationId, context, reason: compatibility.reason } as const;
 }
 
+/** Show the earliest deterministic blocker without replacing the complete evidence list. */
+export function sourceAnalysisRefusalSummary(artifact: FeatureSliceArtifact): string {
+  const blockers = (artifact.slice.unresolvedDependencies ?? [])
+    .filter(item => typeof item.reason === 'string' && item.reason.trim().length > 0)
+    .map(item => ({ path: item.path, reason: item.reason.trim() }))
+    .sort((left, right) => {
+      const a = `${left.path}:${left.reason}`;
+      const b = `${right.path}:${right.reason}`;
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+  const reasons = [...new Set(blockers.map(item => item.reason))];
+  if (reasons.length) {
+    const additional = reasons.length - 1;
+    return reasons[0] + (additional
+      ? ` (${additional} more issue${additional === 1 ? '' : 's'}; inspect evidence for details.)`
+      : '');
+  }
+  return artifact.slice.boundary?.reason?.trim() ||
+    'Source analysis could not prove this selection can be combined safely.';
+}
+
 export type ComparisonAction =
   | { type: 'repository-loaded'; branches: string[]; clean: boolean }
   | { type: 'repository-failed'; error: string }
@@ -112,7 +133,7 @@ export function comparisonReducer(state: ComparisonState, action: ComparisonActi
   };
   if (action.type === 'clear-selection') return updateSlot(state, action.previewId, current => ({ ...current, selected: null, hovered: null, analysis: current.analysis.artifact ? { ...current.analysis, status: 'stale', error: 'Analysis is stale because its selection was cleared.' } : current.analysis, errors: { ...current.errors, selection: null } }));
   if (action.type === 'analysis-started') return updateSlot(state, action.previewId, current => ({ ...current, analysis: { status: 'loading', artifact: null, error: null } }));
-  if (action.type === 'analysis-finished') return updateSlot(state, action.previewId, current => ({ ...current, analysis: { status: action.artifact.slice.status, artifact: action.artifact, error: null } }));
+  if (action.type === 'analysis-finished') return updateSlot(state, action.previewId, current => ({ ...current, analysis: { status: action.artifact.slice.status, artifact: action.artifact, error: action.artifact.slice.status === 'refused' ? sourceAnalysisRefusalSummary(action.artifact) : null } }));
   if (action.type === 'analysis-guidance-refused') return updateSlot(state, action.previewId, current => ({ ...current, analysis: { status: 'refused', artifact: action.artifact, error: action.error } }));
   if (action.type === 'analysis-failed') return updateSlot(state, action.previewId, current => ({ ...current, analysis: { status: 'refused', artifact: null, error: action.error } }));
   if (action.type === 'preview-message') return updateSlot(state, action.previewId, current => {
