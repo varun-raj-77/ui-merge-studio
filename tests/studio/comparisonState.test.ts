@@ -79,4 +79,37 @@ describe('central comparison state', () => {
     expect(state.previews.left.analysis.error).toBe('Source analysis could not prove this selection can be combined safely.');
   });
 
+  test('does not inflate the refusal count for duplicate reasons from multiple paths', () => {
+    const refused = {
+      ...analysis('left', 'refused'),
+      slice: {
+        status: 'refused',
+        boundary: { reason: 'No unique integration owner.' },
+        unresolvedDependencies: [
+          { path: 'src/B.tsx', reason: 'Dynamic imports are unsupported.' },
+          { path: 'src/A.tsx', reason: 'Dynamic imports are unsupported.' },
+          { path: 'src/C.tsx', reason: '  ' }
+        ]
+      }
+    } as FeatureSliceArtifact;
+    const state = comparisonReducer(initialComparisonState, { type: 'analysis-finished', previewId: 'left', artifact: refused });
+    expect(state.previews.left.analysis.error).toBe('Dynamic imports are unsupported.');
+    expect(state.previews.left.analysis.artifact).toBe(refused);
+  });
+
+  test('prevents a previous refusal from appearing after a later visual selection starts', () => {
+    const refused = {
+      ...analysis('left', 'refused'),
+      slice: {
+        status: 'refused',
+        boundary: { reason: 'Selected source has unsupported syntax.' },
+        unresolvedDependencies: []
+      }
+    } as FeatureSliceArtifact;
+    let state = comparisonReducer(initialComparisonState, { type: 'analysis-finished', previewId: 'left', artifact: refused });
+    expect(state.previews.left.analysis.error).toContain('unsupported syntax');
+    state = comparisonReducer(state, { type: 'analysis-started', previewId: 'left' });
+    expect(state.previews.left.analysis).toEqual({ status: 'loading', artifact: null, error: null });
+  });
+
 });
