@@ -50,4 +50,16 @@ describe('candidate output is never treated as a selectable source branch', () =
     const response = { ...repository(['main', 'branch-sidebar', 'branch-inspector', 'combined-result']), clean: false };
     expect(projectReadiness(response)).toEqual({ clean: false, sources: 2, ready: false });
   });
+  test('uses the configured candidate ref even when its name resembles a fixture source', () => {
+    const response = repository(['main', 'branch-a', 'branch-b', 'other-source'], [], 'branch-a');
+    expect(projectSourceBranches(response)).toEqual(['branch-b', 'other-source']);
+    expect(orderedSourceBranches(response)).toEqual(['branch-b', 'other-source', 'main']);
+  });
+
+  test('excludes the standard generated-result ref when an older response omits candidateBranch', () => {
+    const response = { ...repository(['main', 'branch-sidebar', 'combined-result']), candidateBranch: undefined };
+    expect(projectReadiness(response)).toEqual({ clean: true, sources: 1, ready: false });
+    expect(orderedSourceBranches(response)).toEqual(['branch-sidebar', 'main']);
+  });
+
 });
