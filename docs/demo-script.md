@@ -22,3 +22,12 @@
 7. Open the combined app. This frame is served by the actual generated candidate worktree, and its preview commit equals the generation report candidate commit.
 8. Choose Desk in the Category Sidebar and confirm the product grid filters; use the Desk Stand launcher in the Quick View shelf, then close the dialog.
 9. Confirm the promotional banner and inventory summary are absent, then stop the demo so preview worktrees and processes are removed.
+
+## Local safe-refusal explanation (supported analysis boundary)
+
+1. Use a trusted, disposable React/TypeScript/Vite repository with two non-foundation branches. One selectable feature must contain a dependency or JSX pattern that the strict external analyzer cannot isolate safely.
+2. Run Studio locally against that repository, start both source previews, and select the unsupported feature in its rendered app.
+3. Verify that the preview says **This selection cannot be combined safely** and shows a concrete analyzer reason instead of the generic fallback.
+4. Open **Inspect evidence**. The Selection tab repeats the refused status and first blocker; the Dependencies tab provides the full path-specific reasons and suggested next steps.
+5. Confirm that no candidate commit or branch was created for the refused selection. A successful analysis of a different selected feature does not override the refusal.
+6. State the limitation clearly: this demonstrates an explained refusal, not arbitrary CSS Module transfer or approval of the unsupported combination.

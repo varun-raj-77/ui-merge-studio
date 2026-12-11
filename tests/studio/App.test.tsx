@@ -38,7 +38,7 @@ function readyOperation(previewId: 'left' | 'right', branch: string): PreviewOpe
   const value = session(previewId, branch);
   return { operationId: `${previewId}-operation`, previewId, branch, state: 'ready', requestedAt: '2026-01-01T00:00:00.000Z', startedAt: '2026-01-01T00:00:00.001Z', completedAt: '2026-01-01T00:00:00.002Z', updatedAt: '2026-01-01T00:00:00.002Z', phases: [], result: value, error: null, refusal: null, supersededBy: null };
 }
-function appFetch(rightComponent = 'ProductQuickView') {
+function appFetch(rightComponent = 'ProductQuickView', leftArtifact?: FeatureSliceArtifact) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
     const url = String(input);
     if (url === '/api/repository') return response({ repositoryId: foundation.repositoryId, discovery, foundation, branches: ['branch-a', 'branch-b', 'main'], clean: true, sessions: [] });
@@ -46,7 +46,7 @@ function appFetch(rightComponent = 'ProductQuickView') {
     if (url === '/api/previews/right' && init?.method === 'POST') return response({ operationId: 'right-operation', previewId: 'right', branch: 'branch-b', state: 'pending', requestedAt: '', coalesced: false }, 202);
     if (url.endsWith('/left-operation')) return response(readyOperation('left', 'branch-a'));
     if (url.endsWith('/right-operation')) return response(readyOperation('right', 'branch-b'));
-    if (url === '/api/previews/left/analysis') return response(analysisEvidence(artifact(sourceIdentity(session('left', 'branch-a'), 'CategorySidebar'))));
+    if (url === '/api/previews/left/analysis') return response(analysisEvidence(leftArtifact ?? artifact(sourceIdentity(session('left', 'branch-a'), 'CategorySidebar'))));
     if (url === '/api/previews/right/analysis') return response(analysisEvidence(artifact(sourceIdentity(session('right', 'branch-b'), rightComponent))));
     if (url === '/api/candidate/preflight') { const requested = JSON.parse(String(init?.body)) as { planIdentity: string }; return response({ generationId: 'f'.repeat(16), integrationPlan: { version: 2, identity: requested.planIdentity }, plan: { version: 1, repository: { baseCommit: '1'.repeat(40), candidateBranch: 'combined-result' }, sliceIds: ['a'.repeat(16), 'b'.repeat(16)], operations: [], conflicts: [], unresolved: [], status: 'ready' } }); }
     return response({ error: `Unexpected request: ${url}` }, 500);
@@ -77,6 +77,35 @@ test('renders an explicit analysis refusal in technical evidence', () => {
   render(<SlicePanel artifact={null} status="refused" error="Branch commit mismatch: restart and select again." />);
   expect(screen.getByText('Analysis refused')).toBeVisible();
   expect(screen.getByText(/Branch commit mismatch/)).toBeVisible();
+});
+
+test('shows a specific refused-selection reason in the preview and evidence drawer', async () => {
+  const left = session('left', 'branch-a');
+  const refused = artifact(sourceIdentity(left, 'CategorySidebar'), 'refused');
+  refused.slice.unresolvedDependencies.push({
+    path: 'src/CategorySidebar.module.css',
+    symbol: null,
+    reason: 'CSS Module selector is not one simple local class.',
+    edge: 'unsupported-css-module-syntax',
+    manualNextStep: 'Use a local class selector or choose another feature.',
+    ancestorBoundaryMayHelp: false
+  });
+  appFetch('ProductQuickView', refused);
+  render(<App />);
+  const frames = await launch();
+  emit(frames.left, left, 'preview-ready', { capabilities, context: { route: '/catalogue', entity: null } });
+  emit(frames.left, left, 'boundary-selected', {
+    selectionReceipt: renderedReceipt('left'), ancestorSelectionReceipts: []
+  });
+  const reason = await screen.findByText('CSS Module selector is not one simple local class.');
+  const warning = reason.closest('[role="alert"]');
+  expect(warning).not.toBeNull();
+  expect(within(warning as HTMLElement).getByText('This selection cannot be combined safely.')).toBeVisible();
+  expect(within(warning as HTMLElement).getByRole('button', { name: 'Inspect evidence' })).toBeVisible();
+  fireEvent.click(within(warning as HTMLElement).getByRole('button', { name: 'Inspect evidence' }));
+  const dialog = screen.getByRole('dialog', { name: 'Evidence' });
+  expect(within(dialog).getByText('Analysis refused')).toBeVisible();
+  expect(within(dialog).getByText('CSS Module selector is not one simple local class.')).toBeVisible();
 });
 
 test('renders real discovered repository metadata before comparison', async () => {

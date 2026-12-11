@@ -9,6 +9,20 @@ const session = (previewId: 'left' | 'right', branch: string, generation = 1) =>
 const ready = (previewId: 'left' | 'right', branch: string, capabilities = query): PreviewMessage => ({ version: bridgeVersion, preview: session(previewId, branch), type: 'preview-ready', payload: { capabilities, context: { route: '/catalogue', entity: null } } });
 const analysis = (previewId: 'left' | 'right', status: 'resolved' | 'partial' | 'refused' = 'resolved') => ({ analysisId: previewId.repeat(16).slice(0,16), relativePath: '.ums/analysis/id/feature-slice.json', slice: { status } } as FeatureSliceArtifact);
 
+
+function refusedAnalysis(previewId: 'left' | 'right', boundaryReason: string, dependencies: Array<{ path: string; reason: string }>): FeatureSliceArtifact {
+  const result = analysis(previewId, 'refused');
+  result.slice.boundary = {
+    original: 'SelectedFeature', analyzed: 'SelectedFeature', status: 'unresolved',
+    reason: boundaryReason
+  };
+  result.slice.unresolvedDependencies = dependencies.map(item => ({
+    ...item, symbol: null, edge: 'test-evidence', manualNextStep: 'Inspect the unresolved source dependency.',
+    ancestorBoundaryMayHelp: false
+  }));
+  return result;
+}
+
 describe('central comparison state', () => {
   test('compares explicit capability contracts', () => { expect(compareCapabilities(query, query).compatible).toBe(true); expect(compareCapabilities(query, incompatible)).toMatchObject({ compatible: false }); });
   test('isolates two selections and invalidates only the restarted preview', () => {
@@ -38,4 +52,50 @@ describe('central comparison state', () => {
     state = comparisonReducer(state, { type: 'analysis-failed', previewId: 'right', error: 'commit mismatch' });
     expect(state.previews.right.analysis).toMatchObject({ status: 'refused', artifact: null, error: 'commit mismatch' });
   });
+  test('surfaces the earliest path-specific source-analysis refusal and its additional blocker count', () => {
+    const refused = refusedAnalysis('left', 'Could not find a supported integration boundary.', [
+      { path: 'src/features/b/Panel.tsx', reason: 'Dynamic import cannot be isolated.' },
+      { path: 'src/features/a/Panel.module.css', reason: 'CSS Module uses an unsupported global selector.' }
+    ]);
+    let state = comparisonReducer(initialComparisonState, { type: 'analysis-finished', previewId: 'left', artifact: refused });
+    expect(state.previews.left.analysis).toMatchObject({
+      status: 'refused',
+      artifact: refused,
+      error: 'CSS Module uses an unsupported global selector. (1 more issue; inspect evidence for details.)'
+    });
+    expect(state.previews.right.analysis.error).toBeNull();
+    state = comparisonReducer(state, { type: 'analysis-finished', previewId: 'left', artifact: analysis('left', 'resolved') });
+    expect(state.previews.left.analysis).toMatchObject({ status: 'resolved', error: null });
+  });
+
+  test('uses the analyzed boundary explanation when refusal has no dependency reasons', () => {
+    const refused = refusedAnalysis('right', 'No unique JSX integration parent could be proven.', []);
+    const state = comparisonReducer(initialComparisonState, { type: 'analysis-finished', previewId: 'right', artifact: refused });
+    expect(state.previews.right.analysis.error).toBe('No unique JSX integration parent could be proven.');
+  });
+
+  test('retains a plain safe refusal fallback when incomplete artifacts lack a reason', () => {
+    const state = comparisonReducer(initialComparisonState, { type: 'analysis-finished', previewId: 'left', artifact: analysis('left', 'refused') });
+    expect(state.previews.left.analysis.error).toBe('Source analysis could not prove this selection can be combined safely.');
+  });
+
+  test('does not inflate the refusal count for duplicate reasons from multiple paths', () => {
+    const refused = refusedAnalysis('left', 'No unique integration owner.', [
+      { path: 'src/B.tsx', reason: 'Dynamic imports are unsupported.' },
+      { path: 'src/A.tsx', reason: 'Dynamic imports are unsupported.' },
+      { path: 'src/C.tsx', reason: '  ' }
+    ]);
+    const state = comparisonReducer(initialComparisonState, { type: 'analysis-finished', previewId: 'left', artifact: refused });
+    expect(state.previews.left.analysis.error).toBe('Dynamic imports are unsupported.');
+    expect(state.previews.left.analysis.artifact).toBe(refused);
+  });
+
+  test('prevents a previous refusal from appearing after a later visual selection starts', () => {
+    const refused = refusedAnalysis('left', 'Selected source has unsupported syntax.', []);
+    let state = comparisonReducer(initialComparisonState, { type: 'analysis-finished', previewId: 'left', artifact: refused });
+    expect(state.previews.left.analysis.error).toContain('unsupported syntax');
+    state = comparisonReducer(state, { type: 'analysis-started', previewId: 'left' });
+    expect(state.previews.left.analysis).toEqual({ status: 'loading', artifact: null, error: null });
+  });
+
 });
