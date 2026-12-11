@@ -37,6 +37,7 @@ export function SlicePanel({ artifact, status, error }: { artifact: FeatureSlice
   const slice = artifact.slice;
   return <section className={`slice-panel slice-${status}`}>
     {status === 'stale' && <div className="evidence-refusal"><strong>Stale analysis</strong><span>{error}</span></div>}
+    {status === 'refused' && <div className="evidence-refusal"><strong>Analysis refused</strong><span>{error ?? 'The selected source boundary has unresolved dependencies.'}</span></div>}
     <dl className="evidence-definition compact">
       <dt>Original boundary</dt><dd>{slice.boundary.original}</dd>
       <dt>Analyzed boundary</dt><dd>{slice.boundary.analyzed}</dd>
