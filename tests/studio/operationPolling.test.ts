@@ -60,4 +60,72 @@ describe('preview operation polling', () => {
     expect((await pollPreviewOperation('operation-1', { signal: new AbortController().signal, onUpdate: () => undefined, fetcher })).state).toBe(state);
     expect(fetcher).toHaveBeenCalledOnce();
   });
+  test('removes each temporary abort listener after a successful polling delay', async () => {
+    const controller = new AbortController();
+    const added = vi.spyOn(controller.signal, 'addEventListener');
+    const removed = vi.spyOn(controller.signal, 'removeEventListener');
+    const states: PreviewOperation['state'][] = ['pending', 'running', 'ready'];
+    const fetcher = vi.fn(() => response(operation(states.shift()!))) as unknown as typeof fetch;
+    const result = await pollPreviewOperation('operation-1', {
+      signal: controller.signal, fetcher, onUpdate: () => undefined,
+      initialDelayMs: 1, maximumDelayMs: 1
+    });
+    expect(result.state).toBe('ready');
+    const count = (calls: unknown[][]) => calls.filter(call => call[0] === 'abort').length;
+    expect(count(added.mock.calls)).toBe(2);
+    expect(count(removed.mock.calls)).toBe(2);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  test('drops a completed HTTP response after cancellation before JSON evidence is delivered', async () => {
+    const controller = new AbortController();
+    const updates = vi.fn();
+    const fetcher = vi.fn(async () => ({
+      ok: true,
+      statusText: 'OK',
+      json: async () => {
+        controller.abort();
+        return operation('ready');
+      }
+    } as Response)) as unknown as typeof fetch;
+    await expect(pollPreviewOperation('operation-1', {
+      signal: controller.signal, fetcher, onUpdate: updates
+    })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(updates).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  test('does not accept a terminal operation after its update callback cancels the preview', async () => {
+    const controller = new AbortController();
+    const fetcher = vi.fn(() => response(operation('ready'))) as unknown as typeof fetch;
+    await expect(pollPreviewOperation('operation-1', {
+      signal: controller.signal, fetcher, onUpdate: () => controller.abort()
+    })).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  test('cleans the delay listener when cancellation interrupts a pending retry', async () => {
+    const controller = new AbortController();
+    const removed = vi.spyOn(controller.signal, 'removeEventListener');
+    const fetcher = vi.fn(() => response(operation('running'))) as unknown as typeof fetch;
+    const promise = pollPreviewOperation('operation-1', {
+      signal: controller.signal,
+      fetcher,
+      onUpdate: () => setTimeout(() => controller.abort(), 1),
+      initialDelayMs: 100
+    });
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    expect(removed.mock.calls.filter(call => call[0] === 'abort')).toHaveLength(1);
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  test('does not publish a server refusal as a valid preview operation update', async () => {
+    const fetcher = vi.fn(() => response({ error: 'Unknown preview operation ID.' }, 404)) as unknown as typeof fetch;
+    const updates = vi.fn();
+    await expect(pollPreviewOperation('unknown-operation', {
+      signal: new AbortController().signal, fetcher, onUpdate: updates
+    })).rejects.toThrow('Unknown preview operation ID.');
+    expect(updates).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
 });
