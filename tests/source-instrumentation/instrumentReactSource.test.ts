@@ -37,6 +37,24 @@ describe('generic React source instrumentation', () => {
   test('distinguishes nested component definitions without tagging arbitrary nested hosts', () => { const output = transform(`function Child(){return <header><h2>Child</h2></header>} function Parent(){return <aside><Child/><footer>Foot</footer></aside>}`); expect(metadata(output).map(value => value.componentName)).toEqual(['Child', 'Parent']); });
   test('represents fragment host siblings with one partial definition mapping and receipt', () => { const output = transform(`function Pair(){return <><p>A</p><p>B</p></>}`); expect(metadata(output)).toHaveLength(1); expect(metadata(output)[0].confidence).toBe('partial'); expect(new Set(receipts(output.code))).toEqual(new Set([output.boundaries[0].selectionReceipt])); });
   test('instruments conditional host roots while preserving repeated usage', () => { const output = transform(`const State=({ok}:{ok:boolean})=>ok?<p>Yes</p>:<p>No</p>; export function List(){return <div><State ok/><State ok={false}/></div>}`); expect(metadata(output).filter(value => value.componentName === 'State')).toHaveLength(1); expect(metadata(output).find(value => value.componentName === 'List')).toBeTruthy(); expect(output.code.match(/<State/g)).toHaveLength(2); });
+  test('refuses a source root that already owns the reserved selection attribute', () => {
+    const output = instrumentReactSource(
+      'export function Card(){return <article data-ums-boundary="application-value">Hello</article>}',
+      resolve(root, 'src/Card.tsx'),
+      { repositoryRoot: root, branch: 'branch-a', selectionReceipt: () => 'rendered-' + 'a'.repeat(32) }
+    );
+    expect(output).toBeNull();
+  });
+
+  test('does not claim to tag a fragment sibling with an application-owned reserved attribute', () => {
+    const output = transform('function Pair(){return <><p data-ums-boundary="application-value">Not selectable</p><p>Selectable</p></>}');
+    expect(output.boundaryCount).toBe(1);
+    expect(output.boundaries).toHaveLength(1);
+    expect(output.boundaries[0].source.confidence).toBe('partial');
+    expect(output.code).toContain('data-ums-boundary="application-value"');
+    expect(receipts(output.code)).toHaveLength(1);
+  });
+
   test('does not overwrite an existing data attribute', () => { const output = transform(`function Box(){return <div data-source="application">Box</div>}`); expect(output.code).toContain('data-source="application"'); });
   test('excludes dependencies and paths outside the repository', () => { expect(isProjectOwnedReactSource(resolve(root, 'node_modules/lib/View.tsx'), root)).toBe(false); expect(isProjectOwnedReactSource(resolve(root, '../foreign/View.tsx'), root)).toBe(false); expect(instrumentReactSource('export const X=()=> <div/>', resolve(root, 'src/X.ts'), { repositoryRoot: root, branch: 'x' })).toBeNull(); });
   test('produces stable repository-relative identities without fixture knowledge', () => { const code = `export const Card=()=> <article/>`; const first = metadata(transform(code, 'src/ui/Card.tsx'))[0]; const second = metadata(transform(code, 'src/ui/Card.tsx'))[0]; expect(first.boundaryId).toBe(second.boundaryId); expect(first.repositoryRelativePath).toBe('src/ui/Card.tsx'); expect(JSON.stringify(first)).not.toMatch(/sidebar|inspector|support-dashboard/i); });
