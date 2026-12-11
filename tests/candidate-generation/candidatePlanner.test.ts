@@ -116,7 +116,7 @@ test('plans category configuration once and still refuses stale source or a miss
   const [category,quickView]=await realArtifacts();const base=await repository.resolveRef('main');const generator=new CandidateGenerator(fixture);
   const path='src/config/categorySidebarConfiguration.ts';
   const source=await repository.readFile(category.slice.repository.branchCommit,path);
-  const expectedSourceContentHash=createHash('sha256').update(`${source.replace(/\r\n/g,'\n')}\n`).digest('hex');
+  const expectedSourceContentHash=createHash('sha256').update(source.replace(/\r\n/g,'\n')).digest('hex'); // Git reads preserve the original EOF; do not append another newline.
   const configuration={sliceId:category.analysisId,path,declaration:'categorySidebarConfiguration',value:{enabledCategoryIds:['audio','desk','travel'],defaultCategoryId:'desk',showHeading:false,showProductCounts:true},expectedSourceContentHash};
   const request={repositoryRoot:fixture,baseRef:'main',expectedBaseCommit:base,candidateBranch:'configured-category-proof',artifacts:[category],analyzerSchemaVersion:2 as const,sourceConfigurations:[configuration]};
   const first=await generator.preflight(request);const second=await generator.preflight(request);
