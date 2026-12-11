@@ -5,14 +5,15 @@ import { cleanupRepositories, createRepository, git } from '../source-analysis/t
 
 afterEach(cleanupRepositories);
 
-type Controllable = RepositoryController & { git: (args: string[]) => Promise<string> };
+type GitCommandTestAccess = { git: (args: string[]) => Promise<string> };
 
 test('deregisters a preview worktree if Git completes add before reporting an error', async () => {
   const root = createRepository({ 'README.md': 'root\n' });
-  const controller = new RepositoryController(root) as Controllable;
-  const original = controller.git.bind(controller);
+  const controller = new RepositoryController(root);
+  const mutable = controller as unknown as GitCommandTestAccess;
+  const original = mutable.git.bind(controller);
   let allocated = '';
-  controller.git = async args => {
+  mutable.git = async args => {
     const result = await original(args);
     if (args[0] === 'worktree' && args[1] === 'add') {
       allocated = args[3];
@@ -25,7 +26,7 @@ test('deregisters a preview worktree if Git completes add before reporting an er
       'injected error after Git registered the worktree'
     );
   } finally {
-    controller.git = original;
+    mutable.git = original;
   }
   expect(allocated).toMatch(/ui-merge-studio-preview-/);
   expect(git(root, ['worktree', 'list', '--porcelain'])).not.toContain(allocated);
@@ -34,10 +35,11 @@ test('deregisters a preview worktree if Git completes add before reporting an er
 
 test('preserves an active registered worktree when failed-add rollback itself fails', async () => {
   const root = createRepository({ 'README.md': 'root\n' });
-  const controller = new RepositoryController(root) as Controllable;
-  const original = controller.git.bind(controller);
+  const controller = new RepositoryController(root);
+  const mutable = controller as unknown as GitCommandTestAccess;
+  const original = mutable.git.bind(controller);
   let allocated = '';
-  controller.git = async args => {
+  mutable.git = async args => {
     if (args[0] === 'worktree' && args[1] === 'remove') {
       throw new Error('injected worktree removal refusal');
     }
@@ -55,7 +57,7 @@ test('preserves an active registered worktree when failed-add rollback itself fa
     expect(git(root, ['worktree', 'list', '--porcelain'])).toContain(allocated);
     await expect(access(allocated)).resolves.toBeUndefined();
   } finally {
-    controller.git = original;
+    mutable.git = original;
     if (allocated) await controller.removeWorktree(allocated);
   }
   expect(git(root, ['worktree', 'list', '--porcelain'])).not.toContain('ui-merge-studio-preview-');
