@@ -71,6 +71,22 @@ describe('generic React source instrumentation', () => {
     expect(receipts(output.code)).toHaveLength(1);
   });
 
+  test('rejects an application-owned dynamic reserved attribute without registering a receipt', () => {
+    const original = 'export function Card({value}:{value:string}){return <article data-ums-boundary={value}>Hello</article>}';
+    expect(instrumentReactSource(original, resolve(root, 'src/Card.tsx'), {
+      repositoryRoot: root, branch: 'candidate-a', selectionReceipt: () => 'rendered-' + 'b'.repeat(32)
+    })).toBeNull();
+  });
+
+  test('keeps mixed conditional receipt evidence partial when one branch has a reserved collision', () => {
+    const output = transform('function Conditional({ok}:{ok:boolean}){return ok ? <p data-ums-boundary="app">No</p> : <p>Yes</p>}');
+    expect(output.boundaryCount).toBe(1);
+    expect(metadata(output)).toHaveLength(1);
+    expect(metadata(output)[0].confidence).toBe('partial');
+    expect(receipts(output.code)).toHaveLength(1);
+    expect(output.code).toContain('data-ums-boundary="app"');
+  });
+
   test('does not overwrite an existing data attribute', () => { const output = transform(`function Box(){return <div data-source="application">Box</div>}`); expect(output.code).toContain('data-source="application"'); });
   test('excludes dependencies and paths outside the repository', () => { expect(isProjectOwnedReactSource(resolve(root, 'node_modules/lib/View.tsx'), root)).toBe(false); expect(isProjectOwnedReactSource(resolve(root, '../foreign/View.tsx'), root)).toBe(false); expect(instrumentReactSource('export const X=()=> <div/>', resolve(root, 'src/X.ts'), { repositoryRoot: root, branch: 'x' })).toBeNull(); });
   test('produces stable repository-relative identities without fixture knowledge', () => { const code = `export const Card=()=> <article/>`; const first = metadata(transform(code, 'src/ui/Card.tsx'))[0]; const second = metadata(transform(code, 'src/ui/Card.tsx'))[0]; expect(first.boundaryId).toBe(second.boundaryId); expect(first.repositoryRelativePath).toBe('src/ui/Card.tsx'); expect(JSON.stringify(first)).not.toMatch(/sidebar|inspector|support-dashboard/i); });
