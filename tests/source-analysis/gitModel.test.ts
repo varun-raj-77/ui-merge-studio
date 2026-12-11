@@ -69,6 +69,20 @@ describe('Git change model', () => {
     }));
   });
 
+  test('reports a Gitlink entry as unsupported without depending on a checked-out submodule', async () => {
+    const root = createRepository({ 'src/App.tsx': 'export function App(){return <main/>}\n' });
+    const baseCommit = git(root, ['rev-parse', 'main']);
+    git(root, ['switch', '-c', 'feature']);
+    git(root, ['update-index', '--add', '--cacheinfo', `160000,${baseCommit},src/vendor`]);
+    git(root, ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'record a Gitlink dependency']);
+    const branchCommit = git(root, ['rev-parse', 'feature']);
+    const repository = new GitSourceRepository(root);
+    const changes = await repository.changedFiles(baseCommit, branchCommit);
+    expect(changes).toContainEqual(expect.objectContaining({
+      path: 'src/vendor', status: 'unsupported', hunks: []
+    }));
+  });
+
   test('continues to accept ordinary executable and regular Git file modes', async () => {
     const root = createRepository({ 'src/App.tsx': 'export function App(){return <main/>}\n' });
     git(root, ['switch', '-c', 'feature']);
