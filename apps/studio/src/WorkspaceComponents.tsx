@@ -17,8 +17,25 @@ function projectName(repository: RepositoryResponse | null) {
   return path?.split(/[\\/]/).filter(Boolean).at(-1) ?? 'Local React project';
 }
 
-export function projectReadiness(repository: RepositoryResponse | null) {
-  const sources = repository?.branches.filter(branch => branch !== repository.foundation.branchRef) ?? [];
+type ProjectBranchContext = Pick<RepositoryResponse, 'branches' | 'foundation' | 'candidateBranch'>;
+
+/** Candidate output is a result, never a second independently authored source. */
+export function projectSourceBranches(repository: ProjectBranchContext | null): string[] {
+  return repository?.branches.filter(branch =>
+    branch !== repository.foundation.branchRef && branch !== (repository.candidateBranch ?? 'combined-result')
+  ) ?? [];
+}
+
+/** Preserve explicit source preferences while rejecting a stale candidate preference. */
+export function orderedSourceBranches(repository: ProjectBranchContext & Pick<RepositoryResponse, 'preferredBranches'>): string[] {
+  const eligible = repository.branches.filter(branch => branch !== (repository.candidateBranch ?? 'combined-result'));
+  const preferred = (repository.preferredBranches ?? []).filter(branch => eligible.includes(branch));
+  const fixtureDefaults = ['branch-a', 'branch-b'].filter(branch => eligible.includes(branch));
+  return [...new Set([...preferred, ...fixtureDefaults, ...projectSourceBranches(repository), ...eligible])];
+}
+
+export function projectReadiness(repository: (ProjectBranchContext & Pick<RepositoryResponse, 'clean'>) | null) {
+  const sources = projectSourceBranches(repository);
   return { clean: Boolean(repository?.clean), sources: sources.length,
     ready: Boolean(repository?.clean && sources.length >= 2) };
 }
