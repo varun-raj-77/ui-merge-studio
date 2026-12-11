@@ -1,5 +1,10 @@
 # Engineering evaluation
 
+## UMS-39 local repository discovery preserves Git NUL paths
+
+The repository discovery pipeline reads `git ls-files -z --cached --others` to find Vite entry points and TypeScript source. Applying JavaScript `trim()` to that NUL-delimited output can delete an initial space/tab from a legitimate first filename, causing `readFile` to inspect a nonexistent path and reject a valid React/Vite repository. The new regression fixtures create complete, disposable Git repositories with actual whitespace-leading tracked TSX filenames and an unchanged React DOM entry point. Discovery keeps the exact paths and finds the correct app entry. Line-oriented Git metadata remains trimmed separately. This does not expand support to arbitrary filesystem shapes or malicious Git entries.
+
+
 ## UMS-25J bounded local screenshot route evaluation
 
 The local snapshot authority now keeps the first exact-route source/candidate PNG pair and accepts two additional immutable routes for each source at the same generation-time A/B and candidate Git identities. Unit regressions exercise independent preview origins, original-image preservation, exact pathname-derived route keys, restart persistence, idempotence, fourth-route refusal, forged route identity and missing/tampered PNG bytes. Result-workspace tests exercise the editable route input and separate image URLs; the canonical real-browser journey requests a second route, then fetches and SHA-256-checks both image identities while keeping the first URL usable. This test coverage is a bounded local evidence check, not a visual-difference engine or permission to merge.
