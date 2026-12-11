@@ -11,13 +11,12 @@ import { featureLabel } from './demoScenario';
 import { matchesPinnedLivePreview, type ComparisonSource, type SourcePreviewPins } from './candidateLiveComparison';
 import { EvidenceDrawer, SlicePanel } from './EvidenceDrawer';
 import { pollPreviewOperation } from './operationPolling';
-import { BranchContextBar, CommandPalette, PreviewPane, ProjectContext, ResizableComparison, ResultWorkspace, projectName, type WorkspaceCommand } from './WorkspaceComponents';
+import { BranchContextBar, CommandPalette, PreviewPane, ProjectContext, ResizableComparison, ResultWorkspace, orderedSourceBranches, projectName, type WorkspaceCommand } from './WorkspaceComponents';
 import { emptyCandidateUiState, type CandidateUiState, type EvidenceTab, type RepositoryResponse } from './studioTypes';
 
 const slots: PreviewSlotId[] = ['left', 'right'];
 const terminalPreviewStates = new Set(['ready', 'failed', 'cancelled', 'superseded']);
 function synchronizationId() { return globalThis.crypto?.randomUUID?.() ?? `sync-${Date.now()}-${Math.random()}`; }
-function unique(values: string[]) { return [...new Set(values)]; }
 
 export function App() {
   const [state, dispatch] = useReducer(comparisonReducer, initialComparisonState);
@@ -61,10 +60,7 @@ export function App() {
       .then(async response => {
         const value = await response.json() as RepositoryResponse & { error?: string };
         if (!response.ok) throw new Error(value.error ?? response.statusText);
-        const preferred = (value.preferredBranches ?? []).filter(branch => value.branches.includes(branch));
-        const fixtureDefaults = ['branch-a', 'branch-b'].filter(branch => value.branches.includes(branch));
-        const sources = value.branches.filter(branch => branch !== value.foundation.branchRef);
-        const ordered = unique([...preferred, ...fixtureDefaults, ...sources, ...value.branches]);
+        const ordered = orderedSourceBranches(value);
         setRepository(value);
         setCandidateBranch(value.candidateBranch ?? 'combined-result');
         setFoundation(value.foundation);
