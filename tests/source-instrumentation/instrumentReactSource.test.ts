@@ -36,6 +36,22 @@ describe('generic React source instrumentation', () => {
   test('supports anonymous and named default exports', () => { expect(metadata(transform(`export default () => <main>Hi</main>`))[0].exportName).toBe('default'); expect(metadata(transform(`export default function Dashboard(){return <main />}`))[0].componentName).toBe('Dashboard'); });
   test('distinguishes nested component definitions without tagging arbitrary nested hosts', () => { const output = transform(`function Child(){return <header><h2>Child</h2></header>} function Parent(){return <aside><Child/><footer>Foot</footer></aside>}`); expect(metadata(output).map(value => value.componentName)).toEqual(['Child', 'Parent']); });
   test('represents fragment host siblings with one partial definition mapping and receipt', () => { const output = transform(`function Pair(){return <><p>A</p><p>B</p></>}`); expect(metadata(output)).toHaveLength(1); expect(metadata(output)[0].confidence).toBe('partial'); expect(new Set(receipts(output.code))).toEqual(new Set([output.boundaries[0].selectionReceipt])); });
+  test('marks conditional and short-circuit JSX roots as partial ownership evidence', () => {
+    const conditional = transform(
+      'function Conditional({ok}:{ok:boolean}){return ok ? <p>Ready</p> : <p>Waiting</p>}'
+    );
+    expect(conditional.boundaryCount).toBe(2);
+    expect(metadata(conditional)).toHaveLength(1);
+    expect(metadata(conditional)[0].confidence).toBe('partial');
+    expect(receipts(conditional.code)).toHaveLength(2);
+
+    const logical = transform(
+      'function Logical({ok}:{ok:boolean}){return ok && <section>Ready</section>}'
+    );
+    expect(logical.boundaryCount).toBe(1);
+    expect(metadata(logical)[0].confidence).toBe('partial');
+  });
+
   test('instruments conditional host roots while preserving repeated usage', () => { const output = transform(`const State=({ok}:{ok:boolean})=>ok?<p>Yes</p>:<p>No</p>; export function List(){return <div><State ok/><State ok={false}/></div>}`); expect(metadata(output).filter(value => value.componentName === 'State')).toHaveLength(1); expect(metadata(output).find(value => value.componentName === 'List')).toBeTruthy(); expect(output.code.match(/<State/g)).toHaveLength(2); });
   test('refuses a source root that already owns the reserved selection attribute', () => {
     const output = instrumentReactSource(
