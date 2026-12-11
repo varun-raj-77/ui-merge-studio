@@ -49,8 +49,11 @@ function instrumentExpression(expression: t.Expression | t.JSXElement | t.JSXFra
     }
     return count;
   }
-  if (t.isConditionalExpression(expression)) return instrumentExpression(expression.consequent, metadata, selectionReceipt, record) + instrumentExpression(expression.alternate, metadata, selectionReceipt, record);
-  if (t.isLogicalExpression(expression) && t.isExpression(expression.right)) return instrumentExpression(expression.right, metadata, selectionReceipt, record);
+  if (t.isConditionalExpression(expression)) {
+    const partial = { ...metadata, confidence: 'partial' as const };
+    return instrumentExpression(expression.consequent, partial, selectionReceipt, record) + instrumentExpression(expression.alternate, partial, selectionReceipt, record);
+  }
+  if (t.isLogicalExpression(expression) && t.isExpression(expression.right)) return instrumentExpression(expression.right, { ...metadata, confidence: 'partial' }, selectionReceipt, record);
   return 0;
 }
 function exportNameFor(path: NodePath<t.FunctionDeclaration | t.VariableDeclarator>) {
