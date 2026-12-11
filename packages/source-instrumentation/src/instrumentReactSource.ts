@@ -32,17 +32,19 @@ export interface InstrumentedBoundaryMapping {
 const sourceAttribute = 'data-ums-boundary';
 function isComponentName(name: string | null) { return Boolean(name && /^[A-Z]/.test(name)); }
 function isHostElement(node: t.JSXElement) { return t.isJSXIdentifier(node.openingElement.name) && /^[a-z]/.test(node.openingElement.name.name); }
-function addMetadata(node: t.JSXElement, selectionReceipt: string) {
-  if (node.openingElement.attributes.some(attribute => t.isJSXAttribute(attribute) && t.isJSXIdentifier(attribute.name, { name: sourceAttribute }))) return;
+function addMetadata(node: t.JSXElement, selectionReceipt: string): boolean {
+  // A user-owned attribute cannot be treated as an opaque Studio receipt.
+  if (node.openingElement.attributes.some(attribute => t.isJSXAttribute(attribute) && t.isJSXIdentifier(attribute.name, { name: sourceAttribute }))) return false;
   node.openingElement.attributes.push(t.jsxAttribute(t.jsxIdentifier(sourceAttribute), t.jsxExpressionContainer(t.stringLiteral(selectionReceipt))));
+  return true;
 }
 function instrumentExpression(expression: t.Expression | t.JSXElement | t.JSXFragment, metadata: StaticBoundaryMetadata, selectionReceipt: string, record: (metadata: StaticBoundaryMetadata) => void): number {
-  if (t.isJSXElement(expression)) { if (isHostElement(expression)) { addMetadata(expression, selectionReceipt); record(metadata); return 1; } return 0; }
+  if (t.isJSXElement(expression)) { if (isHostElement(expression) && addMetadata(expression, selectionReceipt)) { record(metadata); return 1; } return 0; }
   if (t.isJSXFragment(expression)) {
     let count = 0;
     const partial = { ...metadata, confidence: 'partial' as const };
     for (const child of expression.children) {
-      if (t.isJSXElement(child) && isHostElement(child)) { addMetadata(child, selectionReceipt); record(partial); count += 1; }
+      if (t.isJSXElement(child) && isHostElement(child) && addMetadata(child, selectionReceipt)) { record(partial); count += 1; }
       else if (t.isJSXExpressionContainer(child) && t.isExpression(child.expression)) count += instrumentExpression(child.expression, partial, selectionReceipt, record);
     }
     return count;
