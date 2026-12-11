@@ -19,6 +19,19 @@ export class GitSourceRepository {
   async listFiles(commit: string) { const output = await this.gitRaw(['ls-tree', '-r', '--name-only', '-z', commit]); return output.split('\0').filter(Boolean).map(validateRepositoryPath).sort(); }
   async readFile(commit: string, path: string) { return this.gitRaw(['show', `${commit}:${validateRepositoryPath(path)}`]); }
   async fileExists(commit: string, path: string) { try { await this.readFile(commit, path); return true; } catch { return false; } }
+  /**
+   * Only ordinary Git blobs are interpreted as transferable source or assets.
+   * Git symlinks (120000), submodules (160000) and unknown modes are not
+   * semantically owned by a rendered feature and must remain unsupported.
+   */
+  async regularFileMode(commit: string, path: string): Promise<boolean> {
+    const valid = validateRepositoryPath(path);
+    const output = await this.gitRaw(['ls-tree', '-z', commit, '--', valid]);
+    const records = output.split('\0').filter(Boolean);
+    if (records.length !== 1) return false;
+    const match = /^(100644|100755) blob [0-9a-f]{40,64}\t(.*)$/s.exec(records[0]);
+    return Boolean(match && match[2] === valid);
+  }
   async changedFiles(baseCommit: string, branchCommit: string): Promise<ChangedFile[]> {
     const output = await this.gitRaw(['diff', '--name-status', '--find-renames', '-z', baseCommit, branchCommit]);
     const tokens = output.split('\0').filter(Boolean); const result: ChangedFile[] = [];
@@ -28,8 +41,9 @@ export class GitSourceRepository {
       if (code === 'R') { previousPath = validateRepositoryPath(tokens[index++]); path = validateRepositoryPath(tokens[index++]); }
       else path = validateRepositoryPath(tokens[index++]);
       let status: ChangedFile['status'] = code === 'A' ? 'added' : code === 'M' ? 'modified' : code === 'D' ? 'deleted' : code === 'R' ? 'renamed' : 'unsupported';
-      if (status !== 'deleted' && await this.isBinaryChange(baseCommit, branchCommit, path)) status = 'binary';
-      const hunks = status === 'deleted' ? [] : await this.changedHunks(baseCommit, branchCommit, path);
+      if (status !== 'deleted' && !(await this.regularFileMode(branchCommit, path))) status = 'unsupported';
+      if (status !== 'deleted' && status !== 'unsupported' && await this.isBinaryChange(baseCommit, branchCommit, path)) status = 'binary';
+      const hunks = status === 'deleted' || status === 'unsupported' || status === 'binary' ? [] : await this.changedHunks(baseCommit, branchCommit, path);
       result.push({ path, previousPath, status, hunks });
     }
     return result.sort((left, right) => left.path.localeCompare(right.path));
