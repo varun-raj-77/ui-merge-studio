@@ -1,5 +1,12 @@
 # Engineering evaluation
 
+## UMS-37 exact Git-source identity fidelity
+
+The source index must parse **exactly the committed text**. The previous Git repository reader applied `trim()` even to `git show <commit>:<path>` output. In ordinary React modules with leading blank lines, that shifts declaration line identities and can turn a correct rendered selection into a false refusal (or select an incorrect line). Whitespace-only text files also appeared empty. A separate `git ls-tree -z` consumer could strip a leading space from the first filename.
+
+UMS-37 separates raw Git output from trimmed command metadata. Tests check CRLF and trailing/leading whitespace fidelity, whitespace-only file content, a leading-space Git path, and an actual source-index/feature-analysis selection at line 3 after two blank lines. A stale selection at line 1 must still refuse. This is a scoped fidelity repair, not a general promise that every React source shape can be mapped.
+
+
 ## UMS-25J bounded local screenshot route evaluation
 
 The local snapshot authority now keeps the first exact-route source/candidate PNG pair and accepts two additional immutable routes for each source at the same generation-time A/B and candidate Git identities. Unit regressions exercise independent preview origins, original-image preservation, exact pathname-derived route keys, restart persistence, idempotence, fourth-route refusal, forged route identity and missing/tampered PNG bytes. Result-workspace tests exercise the editable route input and separate image URLs; the canonical real-browser journey requests a second route, then fetches and SHA-256-checks both image identities while keeping the first URL usable. This test coverage is a bounded local evidence check, not a visual-difference engine or permission to merge.

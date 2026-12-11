@@ -21,4 +21,28 @@ describe('Git change model', () => {
     expect(change).toMatchObject({ status: 'modified', hunks: [{ startLine: 2, endLine: 1 }] });
   });
   test('rejects path traversal and unsafe refs', async () => { expect(() => validateRepositoryPath('../outside.ts')).toThrow('Unsafe'); const repository = new GitSourceRepository(createRepository({ 'a.ts': 'export{}' })); await expect(repository.resolveRef('--all')).rejects.toThrow('Unsafe'); });
+  test('reads committed source text without deleting leading blanks, indentation, or CRLF tails', async () => {
+    const original = '\r\n\r\n  export function Feature(){return <section>Ready</section>}  \t\r\n\r\n';
+    const root = createRepository({ 'src/Feature.tsx': original });
+    const repository = new GitSourceRepository(root);
+    const commitSha = await repository.resolveRef('main');
+    expect(await repository.readFile(commitSha, 'src/Feature.tsx')).toBe(original);
+  });
+
+  test('preserves whitespace-only source content rather than silently converting it to an empty file', async () => {
+    const root = createRepository({ 'src/blank.ts': '\n\t  \r\n' });
+    const repository = new GitSourceRepository(root);
+    expect(await repository.readFile(await repository.resolveRef('main'), 'src/blank.ts')).toBe('\n\t  \r\n');
+  });
+
+  test('preserves a leading-space filename in NUL-separated Git tree output', async () => {
+    const root = createRepository({
+      ' leading.ts': 'export const leading = true;\n',
+      'src/normal.ts': 'export const normal = true;\n'
+    });
+    const repository = new GitSourceRepository(root);
+    expect(await repository.listFiles(await repository.resolveRef('main')))
+      .toEqual([' leading.ts', 'src/normal.ts']);
+  });
+
 });
