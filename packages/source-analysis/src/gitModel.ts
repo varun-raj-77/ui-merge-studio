@@ -8,11 +8,16 @@ export function validateRepositoryPath(path: string) { const normalized = path.r
 
 export class GitSourceRepository {
   constructor(readonly root: string) {}
-  async git(args: string[]) { return (await execFileAsync('git', args, { cwd: this.root, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 })).stdout.trim(); }
+  async gitRaw(args: string[]) {
+    return (await execFileAsync('git', args, {
+      cwd: this.root, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024
+    })).stdout;
+  }
+  async git(args: string[]) { return (await this.gitRaw(args)).trim(); }
   async resolveRef(ref: string) { if (!/^[A-Za-z0-9._/-]+$/.test(ref) || ref.startsWith('-') || ref.includes('..')) throw new Error(`Unsafe Git ref: ${ref}`); return this.git(['rev-parse', '--verify', `${ref}^{commit}`]); }
   async mergeBase(baseRef: string, branchRef: string) { return this.git(['merge-base', baseRef, branchRef]); }
   async listFiles(commit: string) { const output = await this.git(['ls-tree', '-r', '--name-only', '-z', commit]); return output.split('\0').filter(Boolean).map(validateRepositoryPath).sort(); }
-  async readFile(commit: string, path: string) { return this.git(['show', `${commit}:${validateRepositoryPath(path)}`]); }
+  async readFile(commit: string, path: string) { return this.gitRaw(['show', `${commit}:${validateRepositoryPath(path)}`]); }
   async fileExists(commit: string, path: string) { try { await this.readFile(commit, path); return true; } catch { return false; } }
   async changedFiles(baseCommit: string, branchCommit: string): Promise<ChangedFile[]> {
     const output = await this.git(['diff', '--name-status', '--find-renames', '-z', baseCommit, branchCommit]);
