@@ -38,4 +38,45 @@ describe('central comparison state', () => {
     state = comparisonReducer(state, { type: 'analysis-failed', previewId: 'right', error: 'commit mismatch' });
     expect(state.previews.right.analysis).toMatchObject({ status: 'refused', artifact: null, error: 'commit mismatch' });
   });
+  test('surfaces the earliest path-specific source-analysis refusal and its additional blocker count', () => {
+    const refused = {
+      ...analysis('left', 'refused'),
+      slice: {
+        status: 'refused',
+        boundary: { reason: 'Could not find a supported integration boundary.' },
+        unresolvedDependencies: [
+          { path: 'src/features/b/Panel.tsx', reason: 'Dynamic import cannot be isolated.' },
+          { path: 'src/features/a/Panel.module.css', reason: 'CSS Module uses an unsupported global selector.' }
+        ]
+      }
+    } as FeatureSliceArtifact;
+    let state = comparisonReducer(initialComparisonState, { type: 'analysis-finished', previewId: 'left', artifact: refused });
+    expect(state.previews.left.analysis).toMatchObject({
+      status: 'refused',
+      artifact: refused,
+      error: 'CSS Module uses an unsupported global selector. (1 more issue; inspect evidence for details.)'
+    });
+    expect(state.previews.right.analysis.error).toBeNull();
+    state = comparisonReducer(state, { type: 'analysis-finished', previewId: 'left', artifact: analysis('left', 'resolved') });
+    expect(state.previews.left.analysis).toMatchObject({ status: 'resolved', error: null });
+  });
+
+  test('uses the analyzed boundary explanation when refusal has no dependency reasons', () => {
+    const refused = {
+      ...analysis('right', 'refused'),
+      slice: {
+        status: 'refused',
+        boundary: { reason: 'No unique JSX integration parent could be proven.' },
+        unresolvedDependencies: []
+      }
+    } as FeatureSliceArtifact;
+    const state = comparisonReducer(initialComparisonState, { type: 'analysis-finished', previewId: 'right', artifact: refused });
+    expect(state.previews.right.analysis.error).toBe('No unique JSX integration parent could be proven.');
+  });
+
+  test('retains a plain safe refusal fallback when incomplete artifacts lack a reason', () => {
+    const state = comparisonReducer(initialComparisonState, { type: 'analysis-finished', previewId: 'left', artifact: analysis('left', 'refused') });
+    expect(state.previews.left.analysis.error).toBe('Source analysis could not prove this selection can be combined safely.');
+  });
+
 });
