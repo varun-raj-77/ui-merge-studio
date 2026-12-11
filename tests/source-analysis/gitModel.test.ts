@@ -1,4 +1,4 @@
-import { renameSync } from 'node:fs';
+import { renameSync, symlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { GitSourceRepository, validateRepositoryPath } from '../../packages/source-analysis/src/gitModel';
@@ -43,6 +43,55 @@ describe('Git change model', () => {
     const repository = new GitSourceRepository(root);
     expect(await repository.listFiles(await repository.resolveRef('main')))
       .toEqual([' leading.ts', 'src/normal.ts']);
+  });
+
+  test('classifies a newly added Git symbolic link as unsupported rather than as a safe source file', async () => {
+    const root = createRepository({ 'src/App.tsx': 'export function App(){return <main/>}\n' });
+    git(root, ['switch', '-c', 'feature']);
+    symlinkSync('outside.tsx', resolve(root, 'src/Selected.tsx'));
+    const branch = commit(root, 'add symbolic link disguised as React source');
+    const repository = new GitSourceRepository(root);
+    const changes = await repository.changedFiles(await repository.resolveRef('main'), branch);
+    expect(changes).toContainEqual(expect.objectContaining({
+      path: 'src/Selected.tsx', status: 'unsupported', hunks: []
+    }));
+  });
+
+  test('classifies a Git symbolic link disguised as a supported atomic asset as unsupported', async () => {
+    const root = createRepository({ 'src/App.tsx': 'export function App(){return <main/>}\n' });
+    git(root, ['switch', '-c', 'feature']);
+    symlinkSync('../../outside.svg', resolve(root, 'src/icon.svg'));
+    const branch = commit(root, 'add symlinked icon');
+    const repository = new GitSourceRepository(root);
+    const changes = await repository.changedFiles(await repository.resolveRef('main'), branch);
+    expect(changes).toContainEqual(expect.objectContaining({
+      path: 'src/icon.svg', status: 'unsupported', hunks: []
+    }));
+  });
+
+  test('reports a Gitlink entry as unsupported without depending on a checked-out submodule', async () => {
+    const root = createRepository({ 'src/App.tsx': 'export function App(){return <main/>}\n' });
+    const baseCommit = git(root, ['rev-parse', 'main']);
+    git(root, ['switch', '-c', 'feature']);
+    git(root, ['update-index', '--add', '--cacheinfo', `160000,${baseCommit},src/vendor`]);
+    git(root, ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'record a Gitlink dependency']);
+    const branchCommit = git(root, ['rev-parse', 'feature']);
+    const repository = new GitSourceRepository(root);
+    const changes = await repository.changedFiles(baseCommit, branchCommit);
+    expect(changes).toContainEqual(expect.objectContaining({
+      path: 'src/vendor', status: 'unsupported', hunks: []
+    }));
+  });
+
+  test('continues to accept ordinary executable and regular Git file modes', async () => {
+    const root = createRepository({ 'src/App.tsx': 'export function App(){return <main/>}\n' });
+    git(root, ['switch', '-c', 'feature']);
+    writeFiles(root, { 'src/New.tsx': 'export function New(){return <section/>}\n' });
+    const branch = commit(root, 'add regular source file');
+    const repository = new GitSourceRepository(root);
+    expect((await repository.changedFiles(await repository.resolveRef('main'), branch)).find(change =>
+      change.path === 'src/New.tsx'
+    )?.status).toBe('added');
   });
 
 });
