@@ -36,5 +36,6 @@ export function validateExternalCheckoutOutput(workspaceRoot: string, output: st
     throw new Error(`Refusing to replace external validation output outside a direct child of ${managedRoot}: ${target}`);
   }
   verifyManagedDirectory(managedRoot, 'validation root');
+  verifyManagedDirectory(target, 'checkout');
   return target;
 }
