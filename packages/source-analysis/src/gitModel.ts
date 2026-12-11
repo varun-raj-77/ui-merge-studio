@@ -16,11 +16,11 @@ export class GitSourceRepository {
   async git(args: string[]) { return (await this.gitRaw(args)).trim(); }
   async resolveRef(ref: string) { if (!/^[A-Za-z0-9._/-]+$/.test(ref) || ref.startsWith('-') || ref.includes('..')) throw new Error(`Unsafe Git ref: ${ref}`); return this.git(['rev-parse', '--verify', `${ref}^{commit}`]); }
   async mergeBase(baseRef: string, branchRef: string) { return this.git(['merge-base', baseRef, branchRef]); }
-  async listFiles(commit: string) { const output = await this.git(['ls-tree', '-r', '--name-only', '-z', commit]); return output.split('\0').filter(Boolean).map(validateRepositoryPath).sort(); }
+  async listFiles(commit: string) { const output = await this.gitRaw(['ls-tree', '-r', '--name-only', '-z', commit]); return output.split('\0').filter(Boolean).map(validateRepositoryPath).sort(); }
   async readFile(commit: string, path: string) { return this.gitRaw(['show', `${commit}:${validateRepositoryPath(path)}`]); }
   async fileExists(commit: string, path: string) { try { await this.readFile(commit, path); return true; } catch { return false; } }
   async changedFiles(baseCommit: string, branchCommit: string): Promise<ChangedFile[]> {
-    const output = await this.git(['diff', '--name-status', '--find-renames', '-z', baseCommit, branchCommit]);
+    const output = await this.gitRaw(['diff', '--name-status', '--find-renames', '-z', baseCommit, branchCommit]);
     const tokens = output.split('\0').filter(Boolean); const result: ChangedFile[] = [];
     for (let index = 0; index < tokens.length;) {
       const rawStatus = tokens[index++]; const code = rawStatus[0];
