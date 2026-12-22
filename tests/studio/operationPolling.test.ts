@@ -118,6 +118,31 @@ describe('preview operation polling', () => {
     expect(fetcher).toHaveBeenCalledOnce();
   });
 
+  test('refuses a ready response for another operation rather than publishing or accepting it', async () => {
+    const fetcher = vi.fn(() => response({ ...operation('ready'), operationId: 'other-operation' })) as unknown as typeof fetch;
+    const updates = vi.fn();
+    await expect(pollPreviewOperation('operation-1', {
+      signal: new AbortController().signal, fetcher, onUpdate: updates
+    })).rejects.toThrow('Preview operation response does not match the requested operation.');
+    expect(updates).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  test.each([
+    ['unknown state', { ...operation('ready'), state: 'completed' }],
+    ['missing operation ID', { state: 'ready', previewId: 'left', branch: 'branch-a' }],
+    ['missing branch', { ...operation('ready'), branch: null }],
+    ['non-object JSON', null]
+  ])('refuses malformed preview operation responses: %s', async (_description, payload) => {
+    const fetcher = vi.fn(() => response(payload)) as unknown as typeof fetch;
+    const updates = vi.fn();
+    await expect(pollPreviewOperation('operation-1', {
+      signal: new AbortController().signal, fetcher, onUpdate: updates
+    })).rejects.toThrow('Invalid preview operation response.');
+    expect(updates).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
   test('does not publish a server refusal as a valid preview operation update', async () => {
     const fetcher = vi.fn(() => response({ error: 'Unknown preview operation ID.' }, 404)) as unknown as typeof fetch;
     const updates = vi.fn();
