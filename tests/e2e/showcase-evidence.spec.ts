@@ -126,7 +126,41 @@ test.describe('mode-free comparison workspace', () => {
         // A missing, unmounted, hidden or stale control fails the real browser
         // test; do not substitute a direct state update or artificial success.
         await expect(keep).toBeVisible();
-        await keep.click();
+        try {
+          // A real pointer click must succeed promptly once the overlay is
+          // visible. A bounded failure lets us capture frame/DOM evidence.
+          await keep.click({ timeout: 5_000 });
+        } catch (error) {
+          const parent = await page.evaluate(() => {
+            const shell = document.querySelector<HTMLElement>('[data-selection-mode]');
+            const region = document.querySelector<HTMLElement>('.ums-selection-region[data-ums-scope="category-sidebar"]');
+            const bounds = region?.getBoundingClientRect();
+            const style = region ? getComputedStyle(region) : null;
+            return {
+              pickMode: shell?.dataset.selectionMode ?? null,
+              regionPresent: Boolean(region),
+              ariaHidden: region?.getAttribute('aria-hidden') ?? null,
+              visibility: style?.visibility ?? null,
+              display: style?.display ?? null,
+              geometry: bounds ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } : null,
+              allRegionScopes: Array.from(document.querySelectorAll<HTMLElement>('.ums-selection-region'))
+                .map(item => ({ scope: item.dataset.umsScope ?? null, hidden: item.getAttribute('aria-hidden') }))
+            };
+          }).catch(reason => ({ diagnosticError: String(reason) }));
+          const sourceFrame = await versionA(page).locator('body').evaluate(body => ({
+            frameScrollY: body.ownerDocument.defaultView?.scrollY ?? null,
+            scopes: Array.from(body.querySelectorAll<HTMLElement>('[data-ums-scope]'))
+              .map(item => ({
+                scope: item.dataset.umsScope ?? null,
+                rect: (() => {
+                  const rect = item.getBoundingClientRect();
+                  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+                })()
+              }))
+          })).catch(reason => ({ diagnosticError: String(reason) }));
+          console.error('[UMS-52 overlay diagnostic]', JSON.stringify({ parent, sourceFrame }));
+          throw error;
+        }
         await expect(page.getByRole('complementary', { name: 'Current selections' })).toContainText('3 picked');
         await expect(page.getByRole('button', { name: 'Remove Category sidebar' })).toHaveAttribute('aria-pressed', 'true');
       });
