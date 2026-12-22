@@ -126,3 +126,17 @@ jobs:
 
       - name: Confirm checks did not change tracked source files
         run: git diff --exit-code
+
+      # Only standard first-party fixture CI. Failed Playwright traces contain
+      # the controlled app DOM and screenshots, never user repositories.
+      # Keep a narrow allowlist; do not upload arbitrary worktrees or .ums data.
+      - name: Upload bounded Chromium failure evidence
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ums-chromium-failure-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          path: |
+            ui-merge-studio/test-results/**/trace.zip
+            ui-merge-studio/test-results/**/error-context.md
+          if-no-files-found: ignore
+          retention-days: 7
