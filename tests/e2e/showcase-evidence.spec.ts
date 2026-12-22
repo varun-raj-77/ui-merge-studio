@@ -207,6 +207,43 @@ test.describe('mode-free comparison workspace', () => {
     expect((await sourceA.evaluate(readScroll)).top).toBe(0);
   });
 
+  test('does not reset Version A Pick-mode scroll when Version B changes application state', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(compareUrl);
+    await expect(page.locator('main.comparison-shell')).toHaveAttribute('data-interaction-mode', 'pick');
+    const sourceA = versionA(page).locator('body');
+    const readScroll = (body: HTMLElement) => {
+      const view = body.ownerDocument.defaultView!;
+      return {
+        y: view.scrollY,
+        maxY: Math.max(0, body.ownerDocument.documentElement.scrollHeight - view.innerHeight)
+      };
+    };
+
+    // Scroll A locally in Pick mode, without changing the shared parent scroll
+    // context. This has to survive an unrelated B catalogue interaction.
+    await expect(versionA(page).getByRole('complementary', { name: 'Category sidebar' })).toBeVisible();
+    const height = await sourceA.evaluate(readScroll);
+    expect(height.maxY).toBeGreaterThan(100);
+    await sourceA.evaluate((body, maxY) => {
+      body.ownerDocument.defaultView!.scrollTo(0, Math.round(maxY * 0.6));
+    }, height.maxY);
+    await expect.poll(async () => (await sourceA.evaluate(readScroll)).y).toBeGreaterThan(40);
+    await page.waitForTimeout(250);
+    const before = (await sourceA.evaluate(readScroll)).y;
+    expect(before).toBeGreaterThan(40);
+
+    // The actual B app changes shared product/Quick View context. A must receive
+    // that app-state update without replaying the stale shared scroll ratio.
+    await versionB(page).getByRole('button', { name: 'Quick view Arc Headphones', exact: true }).press('Enter');
+    await expect(versionB(page).getByRole('dialog', { name: 'Arc Headphones quick view' })).toBeVisible();
+    await expect(page.locator('main.comparison-shell')).toHaveAttribute('data-context-quick-view', 'true');
+    await page.waitForTimeout(250);
+    const after = (await sourceA.evaluate(readScroll)).y;
+    // Large reset toward zero is a real failure; allow small viewport rounding.
+    expect(after).toBeGreaterThan(before * 0.8);
+  });
+
   test('mobile keeps one preview visible and exposes evidence from the compact action island', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(compareUrl);
