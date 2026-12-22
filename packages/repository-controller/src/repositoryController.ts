@@ -26,7 +26,19 @@ export class RepositoryController {
     if (!inspection.branches.includes(branch)) throw new Error(`Invalid branch: ${branch}`);
     const path = await mkdtemp(join(tmpdir(), 'ui-merge-studio-preview-'));
     try { await this.git(['worktree', 'add', '--detach', path, branch]); return path; }
-    catch (error) { await rm(path, { recursive: true, force: true }); throw error; }
+    catch (error) {
+      // A failed command can have registered the worktree before reporting its
+      // error. Remove Git ownership first; never delete registered files and
+      // silently leave an orphaned worktree in the repository metadata.
+      try {
+        await this.removeWorktree(path);
+      } catch (cleanupError) {
+        const original = error instanceof Error ? error.message : String(error);
+        const cleanup = cleanupError instanceof Error ? cleanupError.message : String(cleanupError);
+        throw new Error(`Preview worktree preparation failed: ${original}. Cleanup failed: ${cleanup}`);
+      }
+      throw error;
+    }
   }
   async removeWorktree(path: string) {
     const expected = resolve(tmpdir()); const target = resolve(path);
