@@ -101,7 +101,9 @@ async function repositoryFiles(repositoryPath: string) {
   // Git's -z output is byte-delimited, not line-oriented. Trimming it can
   // silently alter a legitimate filename beginning with a space or tab.
   const output = await gitRaw(repositoryPath, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']);
-  return sortedUnique(output.split('\0').filter(Boolean).map(slash).filter(path => !ignoredSourceRoots.has(path.split('/')[0])));
+  // -z names already use Git's '/' path separator. On POSIX, a literal
+  // backslash is a legal filename character and must not be rewritten.
+  return sortedUnique(output.split('\0').filter(Boolean).filter(path => !ignoredSourceRoots.has(path.split('/')[0])));
 }
 
 function version(dependencies: Record<string, string>, name: string) { return dependencies[name] ?? 'version not declared'; }
