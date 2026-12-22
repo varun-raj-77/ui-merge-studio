@@ -167,6 +167,46 @@ test.describe('mode-free comparison workspace', () => {
     }
   });
 
+  test('synchronizes Try scrolling but keeps both preview scroll positions independent while picking', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(compareUrl);
+    await setTryMode(page);
+    const sourceA = versionA(page).locator('body');
+    const sourceB = versionB(page).locator('body');
+    const readScroll = (body: HTMLElement) => {
+      const view = body.ownerDocument.defaultView!;
+      return {
+        top: view.scrollY,
+        max: Math.max(0, body.ownerDocument.documentElement.scrollHeight - view.innerHeight)
+      };
+    };
+
+    await expect(versionA(page).getByRole('complementary', { name: 'Category sidebar' })).toBeVisible();
+    await expect(versionB(page).getByRole('heading', { name: 'Arc Headphones' })).toBeVisible();
+    const aHeight = await sourceA.evaluate(readScroll);
+    const bHeight = await sourceB.evaluate(readScroll);
+    expect(aHeight.max).toBeGreaterThan(100);
+    expect(bHeight.max).toBeGreaterThan(100);
+
+    // In Try mode the controlled app emits real scroll intent, which is
+    // normalized and applied to the other running version.
+    await sourceA.evaluate((body, max) => body.ownerDocument.defaultView!.scrollTo(0, Math.round(max * 0.75)), aHeight.max);
+    await expect.poll(async () => (await sourceB.evaluate(readScroll)).top).toBeGreaterThan(30);
+
+    await setPickMode(page);
+    await expect(page.locator('main.comparison-shell')).toHaveAttribute('data-interaction-mode', 'pick');
+    await sourceA.evaluate(body => body.ownerDocument.defaultView!.scrollTo(0, 0));
+    await expect.poll(async () => (await sourceA.evaluate(readScroll)).top).toBe(0);
+    // Allow the fixture's documented 80 ms scroll-intent debounce and iframe
+    // animation frames to settle before checking the *absence* of cross-scroll.
+    await page.waitForTimeout(250);
+    expect((await sourceB.evaluate(readScroll)).top).toBeGreaterThan(30);
+    await sourceB.evaluate((body, max) => body.ownerDocument.defaultView!.scrollTo(0, max), bHeight.max);
+    await expect.poll(async () => (await sourceB.evaluate(readScroll)).top).toBeGreaterThan(30);
+    await page.waitForTimeout(250);
+    expect((await sourceA.evaluate(readScroll)).top).toBe(0);
+  });
+
   test('mobile keeps one preview visible and exposes evidence from the compact action island', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(compareUrl);
