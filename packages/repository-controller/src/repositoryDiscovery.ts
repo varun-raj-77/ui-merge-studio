@@ -128,8 +128,8 @@ function moduleScriptSources(html: string) {
   const sources: string[] = [];
   for (const tag of html.matchAll(/<script\b([^>]*)>/gi)) {
     const attributes = tag[1];
-    const type = attributes.match(/\btype\s*=\s*["']([^"']+)["']/i)?.[1];
-    const source = attributes.match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1];
+    const type = attributes.match(/(?:^|\s)type\s*=\s*["']([^"']+)["']/i)?.[1];
+    const source = attributes.match(/(?:^|\s)src\s*=\s*["']([^"']+)["']/i)?.[1];
     if (type === 'module' && source && !/^(?:[a-z]+:)?\/\//i.test(source)) sources.push(source.split(/[?#]/)[0]);
   }
   return sources;
