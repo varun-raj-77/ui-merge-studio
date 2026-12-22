@@ -102,6 +102,71 @@ test.describe('mode-free comparison workspace', () => {
     await expect(page.getByRole('button', { name: /Combine 2 parts/ })).toBeVisible();
   });
 
+  test('keeps a real Version A sidebar selection available after selecting two distant Version B controls', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Repeat the exact sequence that intermittently failed in CI, on fresh
+    // navigations rather than only asserting the initial overlay state.
+    for (let iteration = 0; iteration < 2; iteration++) {
+      await test.step(`rendered selection round ${iteration + 1}`, async () => {
+        await page.goto(compareUrl);
+        await expect(page.getByTitle('Version A live application')).toBeVisible();
+        await expect(page.getByTitle('Version B live application')).toBeVisible();
+        await setTryMode(page);
+        await versionA(page).getByRole('button', { name: 'Desk' }).click();
+        await expect(versionB(page).getByLabel('Browse category')).toHaveValue('desk');
+        await versionA(page).getByRole('button', { name: 'All' }).click();
+        await setPickMode(page);
+        await expect(page.getByRole('button', { name: 'Return to Try mode' })).toBeVisible();
+        await keepQuickView(page, 'Studio Speaker');
+        await keepQuickView(page, 'Carry Case');
+
+        const sidebar = versionA(page).getByRole('complementary', { name: 'Category sidebar' });
+        await sidebar.evaluate(element => element.scrollIntoView({ block: 'center' }));
+        const keep = page.getByRole('button', { name: 'Keep Category sidebar from Version A' });
+        // A missing, unmounted, hidden or stale control fails the real browser
+        // test; do not substitute a direct state update or artificial success.
+        await expect(keep).toBeVisible();
+        try {
+          // A real pointer click must succeed promptly once the overlay is
+          // visible. A bounded failure lets us capture frame/DOM evidence.
+          await keep.click({ timeout: 5_000 });
+        } catch (error) {
+          const parent = await page.evaluate(() => {
+            const shell = document.querySelector<HTMLElement>('[data-selection-mode]');
+            const region = document.querySelector<HTMLElement>('.ums-selection-region[data-ums-scope="category-sidebar"]');
+            const bounds = region?.getBoundingClientRect();
+            const style = region ? getComputedStyle(region) : null;
+            return {
+              pickMode: shell?.dataset.selectionMode ?? null,
+              regionPresent: Boolean(region),
+              ariaHidden: region?.getAttribute('aria-hidden') ?? null,
+              visibility: style?.visibility ?? null,
+              display: style?.display ?? null,
+              geometry: bounds ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } : null,
+              allRegionScopes: Array.from(document.querySelectorAll<HTMLElement>('.ums-selection-region'))
+                .map(item => ({ scope: item.dataset.umsScope ?? null, hidden: item.getAttribute('aria-hidden') }))
+            };
+          }).catch(reason => ({ diagnosticError: String(reason) }));
+          const sourceFrame = await versionA(page).locator('body').evaluate(body => ({
+            frameScrollY: body.ownerDocument.defaultView?.scrollY ?? null,
+            scopes: Array.from(body.querySelectorAll<HTMLElement>('[data-ums-scope]'))
+              .map(item => ({
+                scope: item.dataset.umsScope ?? null,
+                rect: (() => {
+                  const rect = item.getBoundingClientRect();
+                  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+                })()
+              }))
+          })).catch(reason => ({ diagnosticError: String(reason) }));
+          console.error('[UMS-52 overlay diagnostic]', JSON.stringify({ parent, sourceFrame }));
+          throw error;
+        }
+        await expect(page.getByRole('complementary', { name: 'Current selections' })).toContainText('3 picked');
+        await expect(page.getByRole('button', { name: 'Remove Category sidebar' })).toHaveAttribute('aria-pressed', 'true');
+      });
+    }
+  });
+
   test('mobile keeps one preview visible and exposes evidence from the compact action island', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(compareUrl);
