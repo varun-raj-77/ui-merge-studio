@@ -89,12 +89,18 @@ function refusal(code: RepositoryDiscoveryErrorCode, repositoryPath: string, det
   );
 }
 
+async function gitRaw(cwd: string, args: string[]) {
+  return (await execFileAsync('git', args, { cwd, encoding: 'utf8' })).stdout;
+}
+
 async function git(cwd: string, args: string[]) {
-  return (await execFileAsync('git', args, { cwd, encoding: 'utf8' })).stdout.trim();
+  return (await gitRaw(cwd, args)).trim();
 }
 
 async function repositoryFiles(repositoryPath: string) {
-  const output = await git(repositoryPath, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']);
+  // Git's -z output is byte-delimited, not line-oriented. Trimming it can
+  // silently alter a legitimate filename beginning with a space or tab.
+  const output = await gitRaw(repositoryPath, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']);
   return sortedUnique(output.split('\0').filter(Boolean).map(slash).filter(path => !ignoredSourceRoots.has(path.split('/')[0])));
 }
 
