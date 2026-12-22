@@ -102,6 +102,37 @@ test.describe('mode-free comparison workspace', () => {
     await expect(page.getByRole('button', { name: /Combine 2 parts/ })).toBeVisible();
   });
 
+  test('keeps a real Version A sidebar selection available after selecting two distant Version B controls', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Repeat the exact sequence that intermittently failed in CI, on fresh
+    // navigations rather than only asserting the initial overlay state.
+    for (let iteration = 0; iteration < 2; iteration++) {
+      await test.step(`rendered selection round ${iteration + 1}`, async () => {
+        await page.goto(compareUrl);
+        await expect(page.getByTitle('Version A live application')).toBeVisible();
+        await expect(page.getByTitle('Version B live application')).toBeVisible();
+        await setTryMode(page);
+        await versionA(page).getByRole('button', { name: 'Desk' }).click();
+        await expect(versionB(page).getByLabel('Browse category')).toHaveValue('desk');
+        await versionA(page).getByRole('button', { name: 'All' }).click();
+        await setPickMode(page);
+        await expect(page.getByRole('button', { name: 'Return to Try mode' })).toBeVisible();
+        await keepQuickView(page, 'Studio Speaker');
+        await keepQuickView(page, 'Carry Case');
+
+        const sidebar = versionA(page).getByRole('complementary', { name: 'Category sidebar' });
+        await sidebar.evaluate(element => element.scrollIntoView({ block: 'center' }));
+        const keep = page.getByRole('button', { name: 'Keep Category sidebar from Version A' });
+        // A missing, unmounted, hidden or stale control fails the real browser
+        // test; do not substitute a direct state update or artificial success.
+        await expect(keep).toBeVisible();
+        await keep.click();
+        await expect(page.getByRole('complementary', { name: 'Current selections' })).toContainText('3 picked');
+        await expect(page.getByRole('button', { name: 'Remove Category sidebar' })).toHaveAttribute('aria-pressed', 'true');
+      });
+    }
+  });
+
   test('mobile keeps one preview visible and exposes evidence from the compact action island', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(compareUrl);
