@@ -10,7 +10,8 @@ describe('bounded Chromium failure diagnostics in standard CI', () => {
   test('keeps GitHub verification read-only and runs only the controlled browser suites', () => {
     expect(workflow).toContain('permissions:\n  contents: read');
     expect(workflow).toContain('persist-credentials: false');
-    expect(workflow).toContain('tests/e2e/showcase-evidence.spec.ts');\n    expect(workflow).not.toContain('tests/e2e/external-vite-falsification.spec.ts');
+    expect(workflow).toContain('tests/e2e/showcase-evidence.spec.ts');
+    expect(workflow).not.toContain('tests/e2e/external-vite-falsification.spec.ts');
   });
 
   test('uploads only failure traces and error context after a genuine failed CI step', () => {
