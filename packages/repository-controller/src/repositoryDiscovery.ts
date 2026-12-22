@@ -128,7 +128,7 @@ function discoverPackageManager(manifest: PackageJson, files: string[]): Package
 
 function moduleScriptSources(html: string) {
   const sources: string[] = [];
-  for (const tag of html.matchAll(/<script\b([^>]*)>/gi)) {
+  for (const tag of html.matchAll(/<script(?=\s|>)([^>]*)>/gi)) {
     const attributes = tag[1];
     const type = attributes.match(/(?:^|\s)type\s*=\s*["']([^"']+)["']/i)?.[1];
     const source = attributes.match(/(?:^|\s)src\s*=\s*["']([^"']+)["']/i)?.[1];
