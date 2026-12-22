@@ -113,6 +113,64 @@ describe('preview operation manager', () => {
     expect(stop).toHaveBeenCalledWith('left');
   });
 
+  test('never starts an operation cancelled before its queued runner begins', async () => {
+    const start = vi.fn().mockResolvedValue(session('left', 'branch-a'));
+    const stopAll = vi.fn().mockResolvedValue(undefined);
+    const manager = new PreviewOperationManager({
+      start, stop: vi.fn().mockResolvedValue(undefined), stopAll
+    } as unknown as PreviewController);
+    const first = manager.launch('left', 'branch-a');
+    expect(manager.cancel(first.operationId)).toMatchObject({
+      state: 'cancelled', error: 'Preview launch was cancelled by the user.'
+    });
+    await manager.stopAll();
+    expect(start).not.toHaveBeenCalled();
+    expect(manager.get(first.operationId)).toMatchObject({
+      state: 'cancelled', startedAt: null, error: 'Preview launch was cancelled by the user.'
+    });
+    expect(stopAll).toHaveBeenCalledOnce();
+  });
+
+  test('skips an intermediate pending branch superseded before it starts', async () => {
+    const firstWork = deferred<PreviewSession>();
+    const start = vi.fn((_previewId: string, branch: string) =>
+      branch === 'branch-a' ? firstWork.promise : Promise.resolve(session('left', branch))
+    );
+    let next = 0;
+    const manager = new PreviewOperationManager({
+      start, stop: vi.fn().mockResolvedValue(undefined), stopAll: vi.fn()
+    } as unknown as PreviewController, () => `op-${++next}`);
+    const first = manager.launch('left', 'branch-a');
+    await eventually(() => expect(start).toHaveBeenCalledTimes(1));
+    const stale = manager.launch('left', 'branch-b');
+    const current = manager.launch('left', 'branch-c');
+    expect(manager.get(stale.operationId)).toMatchObject({
+      state: 'superseded', supersededBy: current.operationId, startedAt: null
+    });
+    firstWork.reject(new PreviewCancelledError());
+    await eventually(() => expect(manager.get(current.operationId)?.state).toBe('ready'));
+    expect(start.mock.calls.map(call => call[1])).toEqual(['branch-a', 'branch-c']);
+    expect(manager.get(first.operationId)?.state).toBe('superseded');
+    expect(manager.get(stale.operationId)).toMatchObject({ state: 'superseded', startedAt: null });
+  });
+
+  test('preserves user cancellation reason when active preview later fails', async () => {
+    const work = deferred<PreviewSession>();
+    const manager = new PreviewOperationManager({
+      start: vi.fn(() => work.promise),
+      stop: vi.fn().mockResolvedValue(undefined),
+      stopAll: vi.fn().mockResolvedValue(undefined)
+    } as unknown as PreviewController);
+    const active = manager.launch('left', 'branch-a');
+    await eventually(() => expect(manager.get(active.operationId)?.state).toBe('running'));
+    manager.cancel(active.operationId);
+    work.reject(new Error('late internal startup error'));
+    await manager.stopAll();
+    expect(manager.get(active.operationId)).toMatchObject({
+      state: 'cancelled', error: 'Preview launch was cancelled by the user.'
+    });
+  });
+
   test('returns a structured refusal for unsupported external Vite composition', async () => {
     const manager = new PreviewOperationManager({
       start: vi.fn().mockRejectedValue(new ExternalViteInstrumentationRefusal('multiple native configs')),
