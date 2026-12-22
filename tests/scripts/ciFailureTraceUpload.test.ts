@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
-const workflow = readFileSync(new URL('../../.github/workflows/verify.yml', import.meta.url), 'utf8');
+const workflow = readFileSync(resolve(process.cwd(), '.github/workflows/verify.yml'), 'utf8');
 
 describe('bounded Chromium failure diagnostics in standard CI', () => {
   const namedStep = '      - name: Upload bounded Chromium failure evidence\n';
