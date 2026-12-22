@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   acceptIntentionalContext,
+  fieldsToSynchronizeDuringSelection,
+  type PreviewContextField,
   clampScrollRatio,
   createApplyPreviewContextCommand,
   defaultPreviewContext,
@@ -177,6 +179,30 @@ describe('shared preview context protocol', () => {
     expect(context.catalogue.categoryId).toBe('desk');
     expect(candidateKey(selected)).toBe(before);
     expect(selected.selections).toHaveLength(1);
+  });
+
+  it('keeps user scroll local while selecting but synchronizes it in Try mode', () => {
+    const fields: PreviewContextField[] = ['scroll'];
+    expect(fieldsToSynchronizeDuringSelection(fields, true)).toEqual([]);
+    expect(fieldsToSynchronizeDuringSelection(fields, false)).toEqual(['scroll']);
+    expect(fields).toEqual(['scroll']);
+  });
+
+  it('keeps category and product intent synchronized while choosing a visible feature', () => {
+    const fields: PreviewContextField[] = ['scroll', 'catalogue.category', 'catalogue.selectedProduct'];
+    const allowed = fieldsToSynchronizeDuringSelection(fields, true);
+    expect(allowed).toEqual(['catalogue.category', 'catalogue.selectedProduct']);
+    const incoming = {
+      ...defaultPreviewContext,
+      scroll: { xRatio: 0, yRatio: 0.9 },
+      catalogue: { ...defaultPreviewContext.catalogue, categoryId: 'desk' as const, selectedProductId: 'p-103' }
+    };
+    const current = { ...defaultPreviewContext, scroll: { xRatio: 0, yRatio: 0.1 } };
+    const result = acceptIntentionalContext(current, incoming, 2, 1, allowed);
+    expect(result.context.scroll.yRatio).toBe(0.1);
+    expect(result.context.catalogue.categoryId).toBe('desk');
+    expect(result.context.catalogue.selectedProductId).toBe('p-103');
+    expect(fields).toEqual(['scroll', 'catalogue.category', 'catalogue.selectedProduct']);
   });
 
   it('does not let a scroll intent overwrite unsupported catalogue state', () => {

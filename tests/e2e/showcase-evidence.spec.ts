@@ -102,6 +102,111 @@ test.describe('mode-free comparison workspace', () => {
     await expect(page.getByRole('button', { name: /Combine 2 parts/ })).toBeVisible();
   });
 
+  test('keeps a real Version A sidebar selection available after selecting two distant Version B controls', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Repeat the exact sequence that intermittently failed in CI, on fresh
+    // navigations rather than only asserting the initial overlay state.
+    for (let iteration = 0; iteration < 2; iteration++) {
+      await test.step(`rendered selection round ${iteration + 1}`, async () => {
+        await page.goto(compareUrl);
+        await expect(page.getByTitle('Version A live application')).toBeVisible();
+        await expect(page.getByTitle('Version B live application')).toBeVisible();
+        await setTryMode(page);
+        await versionA(page).getByRole('button', { name: 'Desk' }).click();
+        await expect(versionB(page).getByLabel('Browse category')).toHaveValue('desk');
+        await versionA(page).getByRole('button', { name: 'All' }).click();
+        await setPickMode(page);
+        await expect(page.getByRole('button', { name: 'Return to Try mode' })).toBeVisible();
+        await keepQuickView(page, 'Studio Speaker');
+        await keepQuickView(page, 'Carry Case');
+
+        const sidebar = versionA(page).getByRole('complementary', { name: 'Category sidebar' });
+        await sidebar.evaluate(element => element.scrollIntoView({ block: 'center' }));
+        const keep = page.getByRole('button', { name: 'Keep Category sidebar from Version A' });
+        // A missing, unmounted, hidden or stale control fails the real browser
+        // test; do not substitute a direct state update or artificial success.
+        await expect(keep).toBeVisible();
+        try {
+          // A real pointer click must succeed promptly once the overlay is
+          // visible. A bounded failure lets us capture frame/DOM evidence.
+          await keep.click({ timeout: 5_000 });
+        } catch (error) {
+          const parent = await page.evaluate(() => {
+            const shell = document.querySelector<HTMLElement>('[data-selection-mode]');
+            const region = document.querySelector<HTMLElement>('.ums-selection-region[data-ums-scope="category-sidebar"]');
+            const bounds = region?.getBoundingClientRect();
+            const style = region ? getComputedStyle(region) : null;
+            return {
+              pickMode: shell?.dataset.selectionMode ?? null,
+              regionPresent: Boolean(region),
+              ariaHidden: region?.getAttribute('aria-hidden') ?? null,
+              visibility: style?.visibility ?? null,
+              display: style?.display ?? null,
+              geometry: bounds ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } : null,
+              allRegionScopes: Array.from(document.querySelectorAll<HTMLElement>('.ums-selection-region'))
+                .map(item => ({ scope: item.dataset.umsScope ?? null, hidden: item.getAttribute('aria-hidden') }))
+            };
+          }).catch(reason => ({ diagnosticError: String(reason) }));
+          const sourceFrame = await versionA(page).locator('body').evaluate(body => ({
+            frameScrollY: body.ownerDocument.defaultView?.scrollY ?? null,
+            scopes: Array.from(body.querySelectorAll<HTMLElement>('[data-ums-scope]'))
+              .map(item => ({
+                scope: item.dataset.umsScope ?? null,
+                rect: (() => {
+                  const rect = item.getBoundingClientRect();
+                  return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+                })()
+              }))
+          })).catch(reason => ({ diagnosticError: String(reason) }));
+          console.error('[UMS-52 overlay diagnostic]', JSON.stringify({ parent, sourceFrame }));
+          throw error;
+        }
+        await expect(page.getByRole('complementary', { name: 'Current selections' })).toContainText('3 picked');
+        await expect(page.getByRole('button', { name: 'Remove Category sidebar' })).toHaveAttribute('aria-pressed', 'true');
+      });
+    }
+  });
+
+  test('synchronizes Try scrolling but keeps both preview scroll positions independent while picking', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(compareUrl);
+    await setTryMode(page);
+    const sourceA = versionA(page).locator('body');
+    const sourceB = versionB(page).locator('body');
+    const readScroll = (body: HTMLElement) => {
+      const view = body.ownerDocument.defaultView!;
+      return {
+        top: view.scrollY,
+        max: Math.max(0, body.ownerDocument.documentElement.scrollHeight - view.innerHeight)
+      };
+    };
+
+    await expect(versionA(page).getByRole('complementary', { name: 'Category sidebar' })).toBeVisible();
+    await expect(versionB(page).getByRole('heading', { name: 'Arc Headphones' })).toBeVisible();
+    const aHeight = await sourceA.evaluate(readScroll);
+    const bHeight = await sourceB.evaluate(readScroll);
+    expect(aHeight.max).toBeGreaterThan(100);
+    expect(bHeight.max).toBeGreaterThan(100);
+
+    // In Try mode the controlled app emits real scroll intent, which is
+    // normalized and applied to the other running version.
+    await sourceA.evaluate((body, max) => body.ownerDocument.defaultView!.scrollTo(0, Math.round(max * 0.75)), aHeight.max);
+    await expect.poll(async () => (await sourceB.evaluate(readScroll)).top).toBeGreaterThan(30);
+
+    await setPickMode(page);
+    await expect(page.locator('main.comparison-shell')).toHaveAttribute('data-interaction-mode', 'pick');
+    await sourceA.evaluate(body => body.ownerDocument.defaultView!.scrollTo(0, 0));
+    await expect.poll(async () => (await sourceA.evaluate(readScroll)).top).toBe(0);
+    // Allow the fixture's documented 80 ms scroll-intent debounce and iframe
+    // animation frames to settle before checking the *absence* of cross-scroll.
+    await page.waitForTimeout(250);
+    expect((await sourceB.evaluate(readScroll)).top).toBeGreaterThan(30);
+    await sourceB.evaluate((body, max) => body.ownerDocument.defaultView!.scrollTo(0, max), bHeight.max);
+    await expect.poll(async () => (await sourceB.evaluate(readScroll)).top).toBeGreaterThan(30);
+    await page.waitForTimeout(250);
+    expect((await sourceA.evaluate(readScroll)).top).toBe(0);
+  });
+
   test('mobile keeps one preview visible and exposes evidence from the compact action island', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(compareUrl);

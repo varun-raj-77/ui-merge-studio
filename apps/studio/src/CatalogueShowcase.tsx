@@ -48,6 +48,7 @@ import {
 } from './selectionHistory';
 import {
   acceptIntentionalContext,
+  fieldsToSynchronizeDuringSelection,
   createApplyPreviewContextCommand,
   defaultPreviewContext,
   parsePreviewContextMessage,
@@ -1506,12 +1507,17 @@ function Comparison({ exit }: { exit: () => void }) {
       const lastRevision = lastContextRevision.current[message.previewId] ?? -1;
       if (message.revision <= lastRevision) return;
       lastContextRevision.current[message.previewId] = message.revision;
+      // Scroll synchronizes while trying both apps. While picking, propagating
+      // an iframe's scroll can pull a just-revealed target out of view before
+      // its overlay receives a pointer click.
+      const fields = fieldsToSynchronizeDuringSelection(message.fields, selectionMode);
+      if (fields.length === 0) return;
       setPreviewContext(current => acceptIntentionalContext(
         current,
         message.context,
         message.revision,
         lastRevision,
-        message.fields
+        fields
       ).context);
       setContextNotices(current => ({ ...current, [message.previewId]: [] }));
       return;
