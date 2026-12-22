@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   acceptIntentionalContext,
+  contextForPreviewApply,
   fieldsToSynchronizeDuringSelection,
   type PreviewContextField,
   clampScrollRatio,
@@ -203,6 +204,32 @@ describe('shared preview context protocol', () => {
     expect(result.context.catalogue.categoryId).toBe('desk');
     expect(result.context.catalogue.selectedProductId).toBe('p-103');
     expect(fields).toEqual(['scroll', 'catalogue.category', 'catalogue.selectedProduct']);
+  });
+
+  it('keeps exact live iframe scroll while applying a peer product update in Pick mode', () => {
+    const requested: PreviewContext = {
+      ...defaultPreviewContext,
+      scroll: { xRatio: 0.2, yRatio: 0 },
+      catalogue: { ...defaultPreviewContext.catalogue, selectedProductId: 'p-101', quickViewOpen: true }
+    };
+    const local = { x: 45, y: 396, maxX: 100, maxY: 660 };
+    const prepared = contextForPreviewApply(requested, true, local);
+    expect(prepared.scroll).toEqual({ xRatio: 0.45, yRatio: 0.6 });
+    expect(prepared.catalogue).toBe(requested.catalogue);
+    expect(prepared.route).toBe(requested.route);
+    expect(requested.scroll).toEqual({ xRatio: 0.2, yRatio: 0 });
+    expect(local).toEqual({ x: 45, y: 396, maxX: 100, maxY: 660 });
+  });
+
+  it('keeps normal Try-mode context and safe non-scrollable Pick snapshots', () => {
+    const context = { ...defaultPreviewContext, scroll: { xRatio: 0.3, yRatio: 0.7 } };
+    const local = { x: 999, y: 999, maxX: 0, maxY: 0 };
+    expect(contextForPreviewApply(context, false, local)).toBe(context);
+    expect(contextForPreviewApply(context, true, null)).toBe(context);
+    expect(contextForPreviewApply(context, true, local).scroll).toEqual({ xRatio: 0, yRatio: 0 });
+    expect(contextForPreviewApply(context, true, { x: 200, y: Number.NaN, maxX: 100, maxY: 50 }).scroll)
+      .toEqual({ xRatio: 1, yRatio: 0 });
+    expect(context.scroll).toEqual({ xRatio: 0.3, yRatio: 0.7 });
   });
 
   it('does not let a scroll intent overwrite unsupported catalogue state', () => {

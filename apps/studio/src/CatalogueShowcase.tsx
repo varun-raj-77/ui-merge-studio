@@ -50,6 +50,7 @@ import {
   acceptIntentionalContext,
   fieldsToSynchronizeDuringSelection,
   createApplyPreviewContextCommand,
+  contextForPreviewApply,
   defaultPreviewContext,
   parsePreviewContextMessage,
   type PreviewCapabilities,
@@ -554,8 +555,22 @@ function ArtifactFrame({
   };
   const postContext = () => {
     applySequence.current += 1;
-    frame.current?.contentWindow?.postMessage(
-      createApplyPreviewContextCommand(previewId, contextRef.current, applySequence.current),
+    const contentWindow = frame.current?.contentWindow;
+    const root = frame.current?.contentDocument?.documentElement;
+    // Every context apply also carries a scroll ratio. In Pick mode a peer
+    // product/category update must not replay the stale shared scroll into
+    // the iframe and hide the feature the developer is about to select.
+    const localScroll = selectionEnabledRef.current && contentWindow && root
+      ? {
+          x: contentWindow.scrollX,
+          y: contentWindow.scrollY,
+          maxX: Math.max(0, root.scrollWidth - contentWindow.innerWidth),
+          maxY: Math.max(0, root.scrollHeight - contentWindow.innerHeight)
+        }
+      : null;
+    const context = contextForPreviewApply(contextRef.current, selectionEnabledRef.current, localScroll);
+    contentWindow?.postMessage(
+      createApplyPreviewContextCommand(previewId, context, applySequence.current),
       location.origin
     );
   };
