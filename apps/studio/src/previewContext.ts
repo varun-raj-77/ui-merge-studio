@@ -223,6 +223,14 @@ export function createApplyPreviewContextCommand(
   };
 }
 
+/** Scroll is exploratory in Pick mode: keep each visible source in place while selecting. */
+export function fieldsToSynchronizeDuringSelection(
+  fields: PreviewContextField[],
+  selectionMode: boolean
+): PreviewContextField[] {
+  return selectionMode ? fields.filter(field => field !== 'scroll') : [...fields];
+}
+
 export function acceptIntentionalContext(
   current: PreviewContext,
   incoming: PreviewContext,
