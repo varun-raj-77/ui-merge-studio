@@ -110,6 +110,13 @@ export class PreviewOperationManager {
   }
 
   private async run(operation: PreviewOperation, controller: AbortController) {
+    // A queued runner may begin after the user cancels it or a newer launch
+    // supersedes it. Do not revive its terminal state or start another process.
+    if (controller.signal.aborted || terminal(operation.state) ||
+        this.activeByPreview.get(operation.previewId) !== operation.operationId) {
+      this.controllers.delete(operation.operationId);
+      return;
+    }
     const now = new Date().toISOString();
     operation.state = 'running';
     operation.startedAt = now;
@@ -133,7 +140,9 @@ export class PreviewOperationManager {
       operation.completedAt = new Date().toISOString();
       operation.updatedAt = operation.completedAt;
     } catch (error) {
-      if (this.operations.get(operation.operationId)?.state === 'superseded') return;
+      // Cancellation/supersession already published a terminal outcome.
+      // Preserve its reason even if an in-flight preview rejects later.
+      if (terminal(operation.state)) return;
       operation.state = error instanceof PreviewCancelledError || controller.signal.aborted ? 'cancelled' : 'failed';
       operation.error = error instanceof Error ? error.message : String(error);
       if (error instanceof ExternalViteInstrumentationRefusal) operation.refusal = { code: error.code, evidence: error.evidence };
