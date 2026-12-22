@@ -231,6 +231,31 @@ export function fieldsToSynchronizeDuringSelection(
   return selectionMode ? fields.filter(field => field !== 'scroll') : [...fields];
 }
 
+export interface PreviewScrollSnapshot {
+  x: number;
+  y: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** Keep the live source position while applying unrelated context in Pick mode. */
+export function contextForPreviewApply(
+  context: PreviewContext,
+  selectionMode: boolean,
+  localScroll: PreviewScrollSnapshot | null
+): PreviewContext {
+  if (!selectionMode || !localScroll) return context;
+  const ratio = (position: number, extent: number) =>
+    extent > 0 ? clampScrollRatio(position / extent) : 0;
+  return {
+    ...context,
+    scroll: {
+      xRatio: ratio(localScroll.x, localScroll.maxX),
+      yRatio: ratio(localScroll.y, localScroll.maxY)
+    }
+  };
+}
+
 export function acceptIntentionalContext(
   current: PreviewContext,
   incoming: PreviewContext,
