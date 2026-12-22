@@ -14,11 +14,11 @@ test.skipIf(process.platform === 'win32')('preserves a literal backslash in trac
         scripts: { dev: 'vite' },
         dependencies: { react: '19.1.0' },
         devDependencies: { typescript: '5.8.3', vite: '6.3.5' }
-      }) + '\\n',
-      'tsconfig.json': '{}\\n',
-      'vite.config.ts': 'export default {};\\n',
-      'src/main.tsx': "import { createRoot } from 'react-dom/client';\\ncreateRoot(document.getElementById('root')!).render(<main />);\\n",
-      [unusualName]: 'export function Extra(){return <aside>Other source</aside>}\\n'
+      }) + '\n',
+      'tsconfig.json': '{}\n',
+      'vite.config.ts': 'export default {};\n',
+      'src/main.tsx': "import { createRoot } from 'react-dom/client';\ncreateRoot(document.getElementById('root')!).render(<main />);\n",
+      [unusualName]: 'export function Extra(){return <aside>Other source</aside>}\n'
     });
     const discovered = await discoverRepository(root);
     expect(discovered.packageName).toBe('backslash-filename-discovery');
