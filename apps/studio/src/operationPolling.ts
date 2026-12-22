@@ -2,6 +2,25 @@ import type { PreviewOperation } from '../../../packages/preview-runtime/src/pre
 
 const terminalStates = new Set<PreviewOperation['state']>(['ready', 'failed', 'cancelled', 'superseded']);
 
+const validStates = new Set<string>(['pending', 'running', 'ready', 'failed', 'cancelled', 'superseded']);
+
+function requirePreviewOperation(value: unknown, requestedOperationId: string): PreviewOperation {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Invalid preview operation response.');
+  }
+  const candidate = value as Partial<PreviewOperation>;
+  if (typeof candidate.operationId !== 'string' ||
+      typeof candidate.previewId !== 'string' || !candidate.previewId ||
+      typeof candidate.branch !== 'string' || !candidate.branch ||
+      typeof candidate.state !== 'string' || !validStates.has(candidate.state)) {
+    throw new Error('Invalid preview operation response.');
+  }
+  if (candidate.operationId !== requestedOperationId) {
+    throw new Error('Preview operation response does not match the requested operation.');
+  }
+  return candidate as PreviewOperation;
+}
+
 export interface PollPreviewOperationOptions {
   signal: AbortSignal;
   onUpdate: (operation: PreviewOperation) => void;
@@ -38,10 +57,14 @@ export async function pollPreviewOperation(operationId: string, options: PollPre
   while (!options.signal.aborted) {
     if (Date.now() - started > timeoutMs) throw new Error('Preview preparation timed out before reaching a terminal state.');
     const response = await fetcher(`/api/preview-operations/${operationId}`, { signal: options.signal });
-    const value = await response.json() as PreviewOperation | { error?: string };
+    const value: unknown = await response.json();
     if (options.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-    if (!response.ok) throw new Error('error' in value && value.error ? value.error : response.statusText);
-    const operation = value as PreviewOperation;
+    if (!response.ok) {
+      const message = value && typeof value === 'object' && 'error' in value && typeof value.error === 'string'
+        ? value.error : response.statusText;
+      throw new Error(message);
+    }
+    const operation = requirePreviewOperation(value, operationId);
     options.onUpdate(operation);
     if (options.signal.aborted) throw new DOMException('Aborted', 'AbortError');
     if (terminalStates.has(operation.state)) return operation;
